@@ -2,15 +2,17 @@
 pragma solidity ^0.8.26;
 
 import { BaseScript } from "./Base.s.sol";
-import { PaymentModule } from "./../src/modules/payment-module/PaymentModule.sol";
-import { StationRegistry } from "./../src/StationRegistry.sol";
-import { ModuleKeeper } from "./../src/ModuleKeeper.sol";
+import { PaymentModule } from "src/modules/payment-module/PaymentModule.sol";
+import { CompensationModule } from "src/modules/compensation-module/CompensationModule.sol";
+import { StationRegistry } from "src/StationRegistry.sol";
+import { ModuleKeeper } from "src/ModuleKeeper.sol";
 
 import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import { Options } from "@openzeppelin/foundry-upgrades/src/Options.sol";
 import { Core } from "@openzeppelin/foundry-upgrades/src/internal/Core.sol";
 import { ISablierV2LockupLinear } from "@sablier/v2-core/src/interfaces/ISablierV2LockupLinear.sol";
 import { ISablierV2LockupTranched } from "@sablier/v2-core/src/interfaces/ISablierV2LockupTranched.sol";
+import { ISablierFlow } from "@sablier/flow/src/interfaces/ISablierFlow.sol";
 import { IEntryPoint } from "@thirdweb/contracts/prebuilts/account/interface/IEntrypoint.sol";
 import { ud } from "@prb/math/src/UD60x18.sol";
 
@@ -25,6 +27,7 @@ contract DeployDeterministicCore is BaseScript {
         string memory create2Salt,
         ISablierV2LockupLinear sablierLockupLinear,
         ISablierV2LockupTranched sablierLockupTranched,
+        ISablierFlow sablierFlow,
         address initialOwner,
         address brokerAccount,
         IEntryPoint entrypoint
@@ -32,7 +35,12 @@ contract DeployDeterministicCore is BaseScript {
         public
         virtual
         broadcast
-        returns (ModuleKeeper moduleKeeper, StationRegistry stationRegistry, PaymentModule paymentModule)
+        returns (
+            ModuleKeeper moduleKeeper,
+            StationRegistry stationRegistry,
+            PaymentModule paymentModule,
+            CompensationModule compensationModule
+        )
     {
         bytes32 salt = bytes32(abi.encodePacked(create2Salt));
 
@@ -52,8 +60,19 @@ contract DeployDeterministicCore is BaseScript {
             )
         );
 
-        // Add the {PaymentModule} module to the allowlist of the {ModuleKeeper}
+        // Deterministically deploy the {CompensationModule} module
+        compensationModule = CompensationModule(
+            deployDetermisticUUPSProxy(
+                salt,
+                "",
+                "CompensationModule.sol",
+                abi.encodeCall(CompensationModule.initialize, (sablierFlow, initialOwner, brokerAccount, ud(0)))
+            )
+        );
+
+        // Add the {PaymentModule} and {CompensationModule} modules to the allowlist of the {ModuleKeeper}
         modules.push(address(paymentModule));
+        modules.push(address(compensationModule));
         moduleKeeper.addToAllowlist(modules);
     }
 
